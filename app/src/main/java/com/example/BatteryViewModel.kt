@@ -21,4 +21,8 @@ class BatteryViewModel(application: Application) : AndroidViewModel(application)
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList()
         )
+
+    fun setAlertThreshold(threshold: Float) {
+        BatteryRepository.setAlertThreshold(threshold)
+    }
 }

@@ -37,6 +37,8 @@ import java.util.Date
 import java.util.Locale
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -123,7 +125,8 @@ fun BatteryMonitorApp() {
         }
     ) { innerPadding ->
         if (selectedTabIndex == 0) {
-            RealTimeScreen(batteryState, innerPadding)
+            val tempHistory by BatteryRepository.temperatureHistory.collectAsStateWithLifecycle()
+            RealTimeScreen(batteryState, tempHistory, innerPadding)
         } else {
             val viewModel: BatteryViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
             val sessions by viewModel.sessions.collectAsStateWithLifecycle()
@@ -133,12 +136,13 @@ fun BatteryMonitorApp() {
 }
 
 @Composable
-fun RealTimeScreen(batteryState: BatteryState, innerPadding: PaddingValues) {
+fun RealTimeScreen(batteryState: BatteryState, tempHistory: List<Float>, innerPadding: PaddingValues) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(innerPadding)
-            .padding(24.dp),
+            .padding(24.dp)
+            .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -265,12 +269,118 @@ fun RealTimeScreen(batteryState: BatteryState, innerPadding: PaddingValues) {
                         )
                         Spacer(modifier = Modifier.width(16.dp))
                         Text(
-                            text = String.format("Charging at %.1f W", batteryState.wattage),
+                            text = String.format("Charging at %.1f W (%.2f V)", batteryState.wattage, batteryState.voltage),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onTertiaryContainer
                         )
                     }
+                }
+            } else if (batteryState.voltage > 0) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = String.format("Voltage: %.2f V", batteryState.voltage),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+            }
+
+            if (batteryState.cpuTemperature > 0 || batteryState.gpuTemperature > 0) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    if (batteryState.cpuTemperature > 0) {
+                        Card(
+                            modifier = Modifier.weight(1f),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text("CPU Temp", style = MaterialTheme.typography.bodySmall)
+                                Text("${batteryState.cpuTemperature}°C", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    if (batteryState.gpuTemperature > 0) {
+                        Card(
+                            modifier = Modifier.weight(1f),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text("GPU Temp", style = MaterialTheme.typography.bodySmall)
+                                Text("${batteryState.gpuTemperature}°C", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (batteryState.healthPercentage >= 0 || batteryState.cycleCount >= 0) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    if (batteryState.healthPercentage >= 0) {
+                        Card(
+                            modifier = Modifier.weight(1f),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text("Battery Health", style = MaterialTheme.typography.bodySmall)
+                                Text("${batteryState.healthPercentage.toInt()}%", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    if (batteryState.cycleCount >= 0) {
+                        Card(
+                            modifier = Modifier.weight(1f),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text("Charge Cycles", style = MaterialTheme.typography.bodySmall)
+                                Text("${batteryState.cycleCount}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Alert Threshold: ${batteryState.alertThreshold.toInt()}°C",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Slider(
+                        value = batteryState.alertThreshold,
+                        onValueChange = { BatteryRepository.setAlertThreshold(it) },
+                        valueRange = 30f..50f,
+                        steps = 19
+                    )
                 }
             }
 
@@ -299,6 +409,11 @@ fun RealTimeScreen(batteryState: BatteryState, innerPadding: PaddingValues) {
                         )
                     }
                 }
+            }
+
+            if (tempHistory.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(32.dp))
+                CanvasTemperatureGraph(tempHistory = tempHistory)
             }
         }
     }
@@ -357,8 +472,191 @@ fun HistoryScreen(sessions: List<ChargingSession>, innerPadding: PaddingValues) 
                 )
             }
         } else {
+            item {
+                CanvasSessionsGraph(sessions = sessions)
+            }
             items(sessions) { session ->
                 SessionCard(session)
+            }
+        }
+    }
+}
+
+@Composable
+fun CanvasTemperatureGraph(tempHistory: List<Float>) {
+    if (tempHistory.isEmpty()) return
+    
+    val minTemp = (tempHistory.minOrNull() ?: 20f).coerceAtMost(25f)
+    val maxTemp = (tempHistory.maxOrNull() ?: 45f).coerceAtLeast(minTemp + 5f)
+    val range = maxTemp - minTemp
+    
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val errorColor = MaterialTheme.colorScheme.error
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Card(
+        modifier = Modifier.fillMaxWidth().height(200.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                "Live Temperature (°C)", 
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                val width = size.width
+                val height = size.height
+                
+                // Draw axes
+                drawLine(
+                    color = onSurfaceColor,
+                    start = androidx.compose.ui.geometry.Offset(0f, height),
+                    end = androidx.compose.ui.geometry.Offset(width, height),
+                    strokeWidth = 2f
+                )
+                drawLine(
+                    color = onSurfaceColor,
+                    start = androidx.compose.ui.geometry.Offset(0f, 0f),
+                    end = androidx.compose.ui.geometry.Offset(0f, height),
+                    strokeWidth = 2f
+                )
+                
+                if (tempHistory.size > 1) {
+                    val path = androidx.compose.ui.graphics.Path()
+                    val xStep = width / (tempHistory.size - 1)
+                    
+                    tempHistory.forEachIndexed { index, temp ->
+                        val x = index * xStep
+                        // normalize temp between minTemp and maxTemp
+                        val normalized = (temp - minTemp) / range
+                        val y = height - (normalized * height).toFloat()
+                        if (index == 0) {
+                            path.moveTo(x, y)
+                        } else {
+                            path.lineTo(x, y)
+                        }
+                    }
+                    
+                    drawPath(
+                        path = path,
+                        color = primaryColor,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 4f)
+                    )
+                    
+                    // Draw points
+                    tempHistory.forEachIndexed { index, temp ->
+                        val x = index * xStep
+                        val normalized = (temp - minTemp) / range
+                        val y = height - (normalized * height).toFloat()
+                        
+                        val pointColor = if (temp >= 38f) errorColor else primaryColor
+                        
+                        drawCircle(
+                            color = pointColor,
+                            radius = 6f,
+                            center = androidx.compose.ui.geometry.Offset(x, y)
+                        )
+                    }
+                } else if (tempHistory.size == 1) {
+                    val temp = tempHistory.first()
+                    val normalized = (temp - minTemp) / range
+                    val y = height - (normalized * height).toFloat()
+                    val pointColor = if (temp >= 38f) errorColor else primaryColor
+                    drawCircle(
+                        color = pointColor,
+                        radius = 8f,
+                        center = androidx.compose.ui.geometry.Offset(width / 2, y)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CanvasSessionsGraph(sessions: List<ChargingSession>) {
+    if (sessions.isEmpty()) return
+    
+    val recentSessions = sessions.takeLast(10)
+    val maxSpeed = (recentSessions.maxOfOrNull { it.speedPctPerHour } ?: 100f).coerceAtLeast(10f)
+    
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Card(
+        modifier = Modifier.fillMaxWidth().height(200.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                "Charging Speed (% / hr) - Last ${recentSessions.size} Sessions", 
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                val width = size.width
+                val height = size.height
+                
+                // Draw axes
+                drawLine(
+                    color = onSurfaceColor,
+                    start = androidx.compose.ui.geometry.Offset(0f, height),
+                    end = androidx.compose.ui.geometry.Offset(width, height),
+                    strokeWidth = 2f
+                )
+                drawLine(
+                    color = onSurfaceColor,
+                    start = androidx.compose.ui.geometry.Offset(0f, 0f),
+                    end = androidx.compose.ui.geometry.Offset(0f, height),
+                    strokeWidth = 2f
+                )
+                
+                if (recentSessions.size > 1) {
+                    val path = androidx.compose.ui.graphics.Path()
+                    val xStep = width / (recentSessions.size - 1)
+                    
+                    recentSessions.forEachIndexed { index, session ->
+                        val x = index * xStep
+                        val y = height - (session.speedPctPerHour / maxSpeed * height)
+                        if (index == 0) {
+                            path.moveTo(x, y)
+                        } else {
+                            path.lineTo(x, y)
+                        }
+                    }
+                    
+                    drawPath(
+                        path = path,
+                        color = primaryColor,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 4f)
+                    )
+                    
+                    // Draw points
+                    recentSessions.forEachIndexed { index, session ->
+                        val x = index * xStep
+                        val y = height - (session.speedPctPerHour / maxSpeed * height)
+                        drawCircle(
+                            color = primaryColor,
+                            radius = 8f,
+                            center = androidx.compose.ui.geometry.Offset(x, y)
+                        )
+                        drawCircle(
+                            color = androidx.compose.ui.graphics.Color.White,
+                            radius = 4f,
+                            center = androidx.compose.ui.geometry.Offset(x, y)
+                        )
+                    }
+                } else if (recentSessions.size == 1) {
+                    val y = height - (recentSessions.first().speedPctPerHour / maxSpeed * height)
+                    drawCircle(
+                        color = primaryColor,
+                        radius = 8f,
+                        center = androidx.compose.ui.geometry.Offset(width / 2, y)
+                    )
+                }
             }
         }
     }

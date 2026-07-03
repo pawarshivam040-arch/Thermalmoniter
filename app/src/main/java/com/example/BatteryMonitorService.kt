@@ -25,12 +25,45 @@ class BatteryMonitorService : Service() {
 
     private var lastOverheatAlertTime = 0L
     private val OVERHEAT_COOLDOWN_MS = 60000L // 1 minute cooldown
-    private val OVERHEAT_THRESHOLD = 38.0f // Trigger alert if >= 38.0C
 
     private var sessionRepository: SessionRepository? = null
     private var chargingStartTime = 0L
     private var chargingStartLevel = -1
     private var wasCharging = false
+
+    private fun getThermalTemperatures(): Pair<Float, Float> {
+        var cpuTemp = -1f
+        var gpuTemp = -1f
+        
+        try {
+            val dir = java.io.File("/sys/class/thermal/")
+            if (dir.exists() && dir.isDirectory) {
+                val zones = dir.listFiles()?.filter { it.name.startsWith("thermal_zone") }
+                zones?.forEach { zone ->
+                    val typeFile = java.io.File(zone, "type")
+                    val tempFile = java.io.File(zone, "temp")
+                    if (typeFile.exists() && tempFile.exists()) {
+                        val type = typeFile.readText().trim().lowercase()
+                        val tempStr = tempFile.readText().trim()
+                        val temp = tempStr.toFloatOrNull() ?: return@forEach
+                        
+                        // some nodes report temp in millidegrees Celsius
+                        val tempC = if (temp > 1000) temp / 1000f else temp
+                        
+                        if (type.contains("cpu")) {
+                            cpuTemp = maxOf(cpuTemp, tempC)
+                        } else if (type.contains("gpu")) {
+                            gpuTemp = maxOf(gpuTemp, tempC)
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            // Ignore
+        }
+        
+        return Pair(cpuTemp, gpuTemp)
+    }
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -46,7 +79,8 @@ class BatteryMonitorService : Service() {
                 val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
                 val batteryPct = if (scale > 0) (level * 100 / scale) else 0
 
-                val isOverheating = tempCelsius >= OVERHEAT_THRESHOLD
+                val currentThreshold = BatteryRepository.batteryState.value.alertThreshold
+                val isOverheating = tempCelsius >= currentThreshold
 
                 val batteryManager = context?.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
                 val voltageMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)
@@ -57,6 +91,26 @@ class BatteryMonitorService : Service() {
                 val currentAmps = kotlin.math.abs(currentMicroAmps) / 1000000f
                 val wattage = if (isCharging) voltageVolts * currentAmps else 0f
                 
+                val (cpuTemp, gpuTemp) = getThermalTemperatures()
+                
+                val cycleCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    intent.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1)
+                } else {
+                    val batteryManager = context?.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+                    batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) ?: -1
+                }
+                
+                // Very rough estimation: 500 cycles -> 80% health.
+                // We use cycleCount if valid. Otherwise we fallback to -1.
+                var healthPercentage = -1f
+                if (cycleCount > 0) {
+                    healthPercentage = 100f - (cycleCount / 500f) * 20f
+                    if (batteryPct >= 95 && voltageVolts in 3.0f..4.1f) {
+                        healthPercentage -= 5f // Penalty for low voltage at high charge
+                    }
+                    healthPercentage = healthPercentage.coerceIn(0f, 100f)
+                }
+
                 handleChargingSession(isCharging, batteryPct)
 
                 BatteryRepository.updateState(
@@ -65,7 +119,12 @@ class BatteryMonitorService : Service() {
                         isCharging = isCharging,
                         level = batteryPct,
                         isOverheating = isOverheating,
-                        wattage = wattage
+                        wattage = wattage,
+                        cpuTemperature = cpuTemp,
+                        gpuTemperature = gpuTemp,
+                        voltage = voltageVolts,
+                        cycleCount = cycleCount,
+                        healthPercentage = healthPercentage
                     )
                 )
 
