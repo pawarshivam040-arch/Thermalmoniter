@@ -1,0 +1,8 @@
+{
+  "name": "Remix: Battery Monitor",
+  "description": "Monitors battery temperature and charging status and alerts on overheating.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
